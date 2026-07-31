@@ -134,7 +134,7 @@ jobs:
           wait_for_release() {
             local attempt
             local status
-            for attempt in {1..10}; do
+            for ((attempt = 1; attempt <= 10; attempt++)); do
               if lookup_release; then
                 return 0
               else
@@ -252,7 +252,7 @@ jobs:
             local attempt
             local status
 
-            for attempt in {1..10}; do
+            for ((attempt = 1; attempt <= 10; attempt++)); do
               if lookup_release; then
                 if verify_remote_asset "$name" "$expected"; then
                   return 0
@@ -277,7 +277,7 @@ jobs:
           wait_for_published_release() {
             local attempt
             local status
-            for attempt in {1..10}; do
+            for ((attempt = 1; attempt <= 10; attempt++)); do
               if lookup_release; then
                 if [[ "$(jq -r '.draft' "$release_json")" == false ]]; then
                   return 0
