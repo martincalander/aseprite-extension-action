@@ -58,6 +58,7 @@ class PackagerTests(unittest.TestCase):
         self.assertEqual(first.sha256, second.sha256)
         self.assertEqual(first.asset_path.read_bytes(), second.asset_path.read_bytes())
         self.assertEqual(first.asset_name, "example-extension-1.2.3.aseprite-extension")
+        self.assertEqual(first.display_name, "Example Extension")
         self.assertEqual(
             hashlib.sha256(first.asset_path.read_bytes()).hexdigest(), first.sha256
         )
@@ -301,6 +302,7 @@ class PackagerTests(unittest.TestCase):
         )
         self.assertEqual(outputs["asset-name"], "example-extension-1.2.3.aseprite-extension")
         self.assertEqual(outputs["package-name"], "example-extension")
+        self.assertEqual(outputs["display-name"], "Example Extension")
         self.assertEqual(outputs["version"], "1.2.3")
         self.assertEqual(len(outputs["sha256"]), 64)
         self.assertTrue(Path(outputs["asset-path"]).is_file())

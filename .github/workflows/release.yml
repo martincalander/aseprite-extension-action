@@ -19,6 +19,11 @@ on:
         description: Aseprite manifest package name
         required: true
         type: string
+      display-name:
+        description: Human-readable manifest display name; empty falls back to package-name
+        required: false
+        default: ""
+        type: string
       version:
         description: Aseprite manifest semantic version
         required: true
@@ -52,6 +57,7 @@ jobs:
         env:
           ASSET_NAME: ${{ inputs.asset-name }}
           CHECKSUM_NAME: ${{ inputs.checksum-name }}
+          DISPLAY_NAME: ${{ inputs.display-name }}
           EXPECTED_SHA256: ${{ inputs.sha256 }}
           PACKAGE_NAME: ${{ inputs.package-name }}
           VERSION: ${{ inputs.version }}
@@ -65,6 +71,19 @@ jobs:
           [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           test "$GITHUB_REF_TYPE" = tag
           test "$GITHUB_REF_NAME" = "v$VERSION"
+
+          DISPLAY_NAME="$DISPLAY_NAME" python3 - <<'PY'
+          import os
+
+          display_name = os.environ["DISPLAY_NAME"]
+          if display_name and not display_name.strip():
+              raise SystemExit("display-name must contain a visible character")
+          if display_name and any(
+              ord(character) < 32 or ord(character) == 127
+              for character in display_name
+          ):
+              raise SystemExit("display-name must not contain control characters")
+          PY
 
           ASSET_NAME="$ASSET_NAME" CHECKSUM_NAME="$CHECKSUM_NAME" python3 - <<'PY'
           import os
@@ -101,6 +120,7 @@ jobs:
         env:
           ASSET_NAME: ${{ inputs.asset-name }}
           CHECKSUM_NAME: ${{ inputs.checksum-name }}
+          DISPLAY_NAME: ${{ inputs.display-name }}
           EXPECTED_SHA256: ${{ inputs.sha256 }}
           GH_TOKEN: ${{ github.token }}
           PACKAGE_NAME: ${{ inputs.package-name }}
@@ -112,6 +132,7 @@ jobs:
           release_pages="$RUNNER_TEMP/release-pages.json"
           release_json="$RUNNER_TEMP/release.json"
           release_notes="$RUNNER_TEMP/release-notes.md"
+          release_display_name=${DISPLAY_NAME:-$PACKAGE_NAME}
 
           lookup_release() {
             local count
@@ -157,9 +178,13 @@ jobs:
               exit "$status"
             fi
             {
+              echo "$release_display_name $VERSION"
+              echo
               echo "Aseprite extension package for \`$GITHUB_REF_NAME\`."
               echo
-              echo "- Extension: \`$ASSET_NAME\`"
+              echo "- Extension: $release_display_name"
+              echo "- Package: \`$PACKAGE_NAME\`"
+              echo "- Asset: \`$ASSET_NAME\`"
               echo "- SHA-256 checksum: \`$CHECKSUM_NAME\`"
               echo
               echo "Install the extension by opening the \`.aseprite-extension\` file with Aseprite."
@@ -169,7 +194,7 @@ jobs:
               --draft \
               --notes-file "$release_notes" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "$PACKAGE_NAME $VERSION" \
+              --title "$release_display_name $VERSION" \
               --verify-tag
             wait_for_release
           fi
@@ -361,6 +386,8 @@ jobs:
           {
             echo "### GitHub Release"
             echo
+            echo "- Extension: $release_display_name"
+            echo "- Package: \`$PACKAGE_NAME\`"
             echo "- Tag: \`$GITHUB_REF_NAME\`"
             echo "- Asset: \`$ASSET_NAME\`"
             echo "- SHA-256: \`$EXPECTED_SHA256\`"

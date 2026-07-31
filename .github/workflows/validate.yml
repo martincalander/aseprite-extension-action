@@ -26,6 +26,9 @@ on:
       package-name:
         description: Aseprite manifest package name
         value: ${{ jobs.package.outputs.package-name }}
+      display-name:
+        description: Human-readable Aseprite manifest display name
+        value: ${{ jobs.package.outputs.display-name }}
       version:
         description: Aseprite manifest semantic version
         value: ${{ jobs.package.outputs.version }}
@@ -45,6 +48,7 @@ jobs:
       asset-name: ${{ steps.package.outputs.asset-name }}
       checksum-name: ${{ steps.names.outputs.checksum-name }}
       package-name: ${{ steps.package.outputs.package-name }}
+      display-name: ${{ steps.package.outputs.display-name }}
       version: ${{ steps.package.outputs.version }}
       sha256: ${{ steps.package.outputs.sha256 }}
     steps:
@@ -101,6 +105,7 @@ jobs:
         shell: bash
         env:
           ASSET_NAME: ${{ steps.package.outputs.asset-name }}
+          DISPLAY_NAME: ${{ steps.package.outputs.display-name }}
           PACKAGE_NAME: ${{ steps.package.outputs.package-name }}
           SHA256: ${{ steps.package.outputs.sha256 }}
           VERSION: ${{ steps.package.outputs.version }}
@@ -108,6 +113,7 @@ jobs:
           {
             echo "### Aseprite extension package"
             echo
+            echo "- Extension: \`$DISPLAY_NAME\`"
             echo "- Package: \`$PACKAGE_NAME\`"
             echo "- Version: \`$VERSION\`"
             echo "- Asset: \`$ASSET_NAME\`"

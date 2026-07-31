@@ -50,6 +50,7 @@ jobs:
           ASSET_NAME: ${{ steps.package.outputs.asset-name }}
           ASSET_PATH: ${{ steps.package.outputs.asset-path }}
           CHECKSUM_PATH: ${{ steps.package.outputs.checksum-path }}
+          DISPLAY_NAME: ${{ steps.package.outputs.display-name }}
           PACKAGE_NAME: ${{ steps.package.outputs.package-name }}
           REPEATED_SHA256: ${{ steps.package-again.outputs.sha256 }}
           SHA256: ${{ steps.package.outputs.sha256 }}
@@ -57,6 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$PACKAGE_NAME" = example-extension
+          test "$DISPLAY_NAME" = "Example Extension"
           test "$VERSION" = 1.2.3
           test "$ASSET_NAME" = example-extension-1.2.3.aseprite-extension
           test -f "$ASSET_PATH"

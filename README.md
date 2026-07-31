@@ -64,11 +64,12 @@ jobs:
       asset-name: ${{ needs.validate.outputs.asset-name }}
       checksum-name: ${{ needs.validate.outputs.checksum-name }}
       package-name: ${{ needs.validate.outputs.package-name }}
+      display-name: ${{ needs.validate.outputs.display-name }}
       version: ${{ needs.validate.outputs.version }}
       sha256: ${{ needs.validate.outputs.sha256 }}
 ```
 
-The validation job is read-only. Only the tag-only release job receives `contents: write`. Tag runs are not cancelled, so a newer push cannot interrupt publishing. The reusable validator checks out the shared action at the exact commit that defines the called workflow; it does not float to a different implementation during the run.
+The validation job is read-only. Only the tag-only release job receives `contents: write`. Tag runs are not cancelled, so a newer push cannot interrupt publishing. The reusable validator checks out the shared action at the exact commit that defines the called workflow; it does not float to a different implementation during the run. Release titles and notes use the manifest `displayName`; filenames and package identity continue to use the manifest `name`. Older callers may omit `display-name`, in which case release text falls back to `package-name`.
 
 If the extension package lives in a subdirectory, pass a repository-relative `package-root` to validation:
 
@@ -110,6 +111,7 @@ The composite action returns:
 | `asset-path` | Absolute path to the extension archive |
 | `asset-name` | Archive filename |
 | `package-name` | Manifest `name` |
+| `display-name` | Human-readable manifest `displayName` |
 | `version` | Manifest semantic version |
 | `sha256` | Lowercase SHA-256 digest of the archive |
 | `checksum-path` | Path to the generated `.sha256` file |

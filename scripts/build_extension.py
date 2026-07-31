@@ -744,6 +744,7 @@ def _write_github_outputs(result: PackageResult) -> None:
         "asset-path": str(result.asset_path),
         "asset-name": result.asset_name,
         "package-name": result.package_name,
+        "display-name": result.display_name,
         "version": result.version,
         "sha256": result.sha256,
         "checksum-path": str(result.checksum_path),

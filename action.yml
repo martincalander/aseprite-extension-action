@@ -38,6 +38,9 @@ outputs:
   package-name:
     description: Extension name read from package.json.
     value: ${{ steps.package.outputs.package-name }}
+  display-name:
+    description: Human-readable extension name read from package.json.
+    value: ${{ steps.package.outputs.display-name }}
   version:
     description: Extension version read from package.json.
     value: ${{ steps.package.outputs.version }}
