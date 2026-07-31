@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test action
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Python tests
+        shell: bash
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Package test extension
+        id: package
+        uses: ./
+        with:
+          package-root: tests/fixtures/minimal
+          output-directory: ${{ runner.temp }}/package-first
+
+      - name: Package test extension again
+        id: package-again
+        uses: ./
+        with:
+          package-root: tests/fixtures/minimal
+          output-directory: ${{ runner.temp }}/package-second
+
+      - name: Verify composite-action outputs
+        shell: bash
+        env:
+          ASSET_NAME: ${{ steps.package.outputs.asset-name }}
+          ASSET_PATH: ${{ steps.package.outputs.asset-path }}
+          CHECKSUM_PATH: ${{ steps.package.outputs.checksum-path }}
+          PACKAGE_NAME: ${{ steps.package.outputs.package-name }}
+          REPEATED_SHA256: ${{ steps.package-again.outputs.sha256 }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "$PACKAGE_NAME" = example-extension
+          test "$VERSION" = 1.2.3
+          test "$ASSET_NAME" = example-extension-1.2.3.aseprite-extension
+          test -f "$ASSET_PATH"
+          test -f "$CHECKSUM_PATH"
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$SHA256" = "$REPEATED_SHA256"
+          test "$(cat -- "$CHECKSUM_PATH")" = "$SHA256  $ASSET_NAME"
+          test "$(sha256sum -- "$ASSET_PATH" | cut -d' ' -f1)" = "$SHA256"
+          python3 -m zipfile --test "$ASSET_PATH"
+
+      - name: Upload test package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: composite-action-smoke-test
+          path: |
+            ${{ steps.package.outputs.asset-path }}
+            ${{ steps.package.outputs.checksum-path }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: false
+          include-hidden-files: false
+
+      - name: Validate workflow syntax
+        shell: bash
+        env:
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          ACTIONLINT_VERSION: 1.7.12
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl \
+            --fail \
+            --location \
+            --proto '=https' \
+            --retry 3 \
+            --show-error \
+            --silent \
+            --output "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          # actionlint 1.7.12 predates these documented reusable-workflow job fields.
+          "$RUNNER_TEMP/actionlint" \
+            -color \
+            -ignore 'property "workflow_repository" is not defined in object type' \
+            -ignore 'property "workflow_sha" is not defined in object type'

@@ -1,0 +1,12 @@
+{
+  "name": "example-extension",
+  "displayName": "Example Extension",
+  "version": "1.2.3",
+  "publisher": "example",
+  "license": "MIT",
+  "contributes": {
+    "scripts": [
+      { "path": "./main.lua" }
+    ]
+  }
+}

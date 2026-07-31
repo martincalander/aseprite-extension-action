@@ -1,0 +1,75 @@
+name: Package Aseprite Extension
+description: Validate and deterministically package an Aseprite extension.
+author: Martin Calander
+
+inputs:
+  package-root:
+    description: Directory containing the extension package.json.
+    required: false
+    default: .
+  output-directory:
+    description: Directory where the package and checksum are written.
+    required: false
+    default: dist
+  source-mode:
+    description: Package tracked Git files, all workspace files, or detect automatically.
+    required: false
+    default: auto
+  max-files:
+    description: Maximum number of files allowed in the extension.
+    required: false
+    default: "10000"
+  max-file-bytes:
+    description: Maximum uncompressed size of one file.
+    required: false
+    default: "67108864"
+  max-total-bytes:
+    description: Maximum total uncompressed extension size.
+    required: false
+    default: "268435456"
+
+outputs:
+  asset-path:
+    description: Absolute path to the generated .aseprite-extension package.
+    value: ${{ steps.package.outputs.asset-path }}
+  asset-name:
+    description: Filename of the generated package.
+    value: ${{ steps.package.outputs.asset-name }}
+  package-name:
+    description: Extension name read from package.json.
+    value: ${{ steps.package.outputs.package-name }}
+  version:
+    description: Extension version read from package.json.
+    value: ${{ steps.package.outputs.version }}
+  sha256:
+    description: SHA-256 digest of the generated package.
+    value: ${{ steps.package.outputs.sha256 }}
+  checksum-path:
+    description: Absolute path to the SHA-256 sidecar file.
+    value: ${{ steps.package.outputs.checksum-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: package
+      name: Validate and package extension
+      shell: bash
+      env:
+        INPUT_PACKAGE_ROOT: ${{ inputs.package-root }}
+        INPUT_OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+        INPUT_SOURCE_MODE: ${{ inputs.source-mode }}
+        INPUT_MAX_FILES: ${{ inputs.max-files }}
+        INPUT_MAX_FILE_BYTES: ${{ inputs.max-file-bytes }}
+        INPUT_MAX_TOTAL_BYTES: ${{ inputs.max-total-bytes }}
+      run: >-
+        python3 "$GITHUB_ACTION_PATH/scripts/build_extension.py"
+        --package-root "$INPUT_PACKAGE_ROOT"
+        --output-directory "$INPUT_OUTPUT_DIRECTORY"
+        --source-mode "$INPUT_SOURCE_MODE"
+        --max-files "$INPUT_MAX_FILES"
+        --max-file-bytes "$INPUT_MAX_FILE_BYTES"
+        --max-total-bytes "$INPUT_MAX_TOTAL_BYTES"
+
+branding:
+  icon: package
+  color: blue

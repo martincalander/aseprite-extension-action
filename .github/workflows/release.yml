@@ -1,0 +1,303 @@
+name: Release Aseprite extension
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Workflow artifact produced by validate.yml
+        required: true
+        type: string
+      asset-name:
+        description: Aseprite extension asset filename
+        required: true
+        type: string
+      checksum-name:
+        description: SHA-256 checksum filename
+        required: true
+        type: string
+      package-name:
+        description: Aseprite manifest package name
+        required: true
+        type: string
+      version:
+        description: Aseprite manifest semantic version
+        required: true
+        type: string
+      sha256:
+        description: Expected SHA-256 digest of the extension asset
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    name: Publish create-once release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: aseprite-extension-release-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Download validated workflow artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: dist
+
+      - name: Verify release inputs and artifact
+        shell: bash
+        env:
+          ASSET_NAME: ${{ inputs.asset-name }}
+          CHECKSUM_NAME: ${{ inputs.checksum-name }}
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+          PACKAGE_NAME: ${{ inputs.package-name }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$PACKAGE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          [[ "$ASSET_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.aseprite-extension$ ]]
+          [[ "$CHECKSUM_NAME" == "$ASSET_NAME.sha256" ]]
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$GITHUB_REF_TYPE" = tag
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+
+          ASSET_NAME="$ASSET_NAME" CHECKSUM_NAME="$CHECKSUM_NAME" python3 - <<'PY'
+          import os
+          import stat
+          from pathlib import Path
+
+          root = Path("dist")
+          asset_name = os.environ["ASSET_NAME"]
+          checksum_name = os.environ["CHECKSUM_NAME"]
+          expected = {asset_name, checksum_name}
+          files = []
+
+          for path in root.rglob("*"):
+              mode = path.lstat().st_mode
+              if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
+                  raise SystemExit(f"unexpected artifact entry: {path}")
+              files.append(path.relative_to(root).as_posix())
+
+          if set(files) != expected or len(files) != len(expected):
+              raise SystemExit(f"unexpected artifact files: {sorted(files)}")
+          PY
+
+          checksum_line=$(cat -- "dist/$CHECKSUM_NAME")
+          test "$checksum_line" = "$EXPECTED_SHA256  $ASSET_NAME"
+          actual_sha256=$(sha256sum -- "dist/$ASSET_NAME" | cut -d' ' -f1)
+          test "$actual_sha256" = "$EXPECTED_SHA256"
+          (
+            cd dist
+            sha256sum --check --strict "$CHECKSUM_NAME"
+          )
+
+      - name: Create or verify GitHub Release
+        shell: bash
+        env:
+          ASSET_NAME: ${{ inputs.asset-name }}
+          CHECKSUM_NAME: ${{ inputs.checksum-name }}
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_NAME: ${{ inputs.package-name }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          releases_api="repos/$GITHUB_REPOSITORY/releases?per_page=100"
+          release_pages="$RUNNER_TEMP/release-pages.json"
+          release_json="$RUNNER_TEMP/release.json"
+          release_notes="$RUNNER_TEMP/release-notes.md"
+
+          lookup_release() {
+            local count
+            if ! gh api --paginate --slurp "$releases_api" > "$release_pages"; then
+              return 1
+            fi
+            if ! count=$(jq --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)] | length' "$release_pages"); then
+              return 1
+            fi
+            if [[ "$count" -gt 1 ]]; then
+              echo "Multiple releases unexpectedly use tag $GITHUB_REF_NAME." >&2
+              exit 1
+            fi
+            if [[ "$count" -eq 0 ]]; then
+              return 2
+            fi
+            jq --arg tag "$GITHUB_REF_NAME" '.[][] | select(.tag_name == $tag)' "$release_pages" > "$release_json"
+          }
+
+          if lookup_release; then
+            :
+          else
+            status=$?
+            if [[ "$status" -ne 2 ]]; then
+              exit "$status"
+            fi
+            {
+              echo "Aseprite extension package for \`$GITHUB_REF_NAME\`."
+              echo
+              echo "- Extension: \`$ASSET_NAME\`"
+              echo "- SHA-256 checksum: \`$CHECKSUM_NAME\`"
+              echo
+              echo "Install the extension by opening the \`.aseprite-extension\` file with Aseprite."
+            } > "$release_notes"
+            gh release create \
+              "$GITHUB_REF_NAME" \
+              --draft \
+              --notes-file "$release_notes" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$PACKAGE_NAME $VERSION" \
+              --verify-tag
+            lookup_release
+          fi
+
+          test "$(jq -r '.tag_name' "$release_json")" = "$GITHUB_REF_NAME"
+          test "$(jq -r '.prerelease' "$release_json")" = false
+
+          assert_no_unexpected_assets() {
+            local unexpected
+            unexpected=$(jq -r \
+              --arg asset "$ASSET_NAME" \
+              --arg checksum "$CHECKSUM_NAME" \
+              '[.assets[].name | select(. != $asset and . != $checksum)] | join(", ")' \
+              "$release_json")
+            if [[ -n "$unexpected" ]]; then
+              echo "Release contains unexpected assets: $unexpected" >&2
+              exit 1
+            fi
+          }
+
+          verify_remote_asset() {
+            local name=$1
+            local expected=$2
+            local count
+            local digest
+            local asset_id
+            local downloaded
+            local actual
+
+            if ! count=$(jq --arg name "$name" '[.assets[] | select(.name == $name)] | length' "$release_json"); then
+              return 1
+            fi
+            if [[ "$count" -gt 1 ]]; then
+              echo "Release contains duplicate assets named $name." >&2
+              return 1
+            fi
+
+            if [[ "$count" -eq 0 ]]; then
+              return 2
+            fi
+
+            if ! digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest // empty' "$release_json"); then
+              return 1
+            fi
+            if [[ -n "$digest" ]]; then
+              if [[ "$digest" != "sha256:$expected" ]]; then
+                echo "Refusing to replace published release asset $name." >&2
+                echo "Expected sha256:$expected, found $digest." >&2
+                return 1
+              fi
+              echo "$name is already published with the expected SHA-256."
+              return 0
+            fi
+
+            if ! asset_id=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .id' "$release_json"); then
+              return 1
+            fi
+            if [[ ! "$asset_id" =~ ^[0-9]+$ ]]; then
+              return 1
+            fi
+            downloaded="$RUNNER_TEMP/existing-$asset_id"
+            if ! gh api \
+              -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "$downloaded"; then
+              return 1
+            fi
+            actual=$(sha256sum -- "$downloaded" | cut -d' ' -f1)
+            if [[ "$actual" != "$expected" ]]; then
+              echo "Refusing to replace published release asset $name." >&2
+              echo "Expected sha256:$expected, downloaded $actual." >&2
+              return 1
+            fi
+            echo "$name is already published with the expected SHA-256."
+            return 0
+          }
+
+          ensure_draft_asset() {
+            local name=$1
+            local expected=$2
+            local status
+
+            if verify_remote_asset "$name" "$expected"; then
+              return
+            else
+              status=$?
+            fi
+            if [[ "$status" -ne 2 ]]; then
+              exit "$status"
+            fi
+
+            gh release upload \
+              "$GITHUB_REF_NAME" \
+              "dist/$name" \
+              --repo "$GITHUB_REPOSITORY"
+            lookup_release
+            if ! verify_remote_asset "$name" "$expected"; then
+              echo "Uploaded release asset $name did not verify." >&2
+              exit 1
+            fi
+          }
+
+          assert_exact_assets() {
+            local count
+            assert_no_unexpected_assets
+            count=$(jq '.assets | length' "$release_json")
+            if [[ "$count" -ne 2 ]]; then
+              echo "Release must contain exactly the extension and checksum assets." >&2
+              exit 1
+            fi
+          }
+
+          checksum_sha256=$(sha256sum -- "dist/$CHECKSUM_NAME" | cut -d' ' -f1)
+          assert_no_unexpected_assets
+
+          if [[ "$(jq -r '.draft' "$release_json")" == true ]]; then
+            ensure_draft_asset "$ASSET_NAME" "$EXPECTED_SHA256"
+            ensure_draft_asset "$CHECKSUM_NAME" "$checksum_sha256"
+            lookup_release
+            assert_exact_assets
+            verify_remote_asset "$ASSET_NAME" "$EXPECTED_SHA256"
+            verify_remote_asset "$CHECKSUM_NAME" "$checksum_sha256"
+            gh release edit \
+              "$GITHUB_REF_NAME" \
+              --draft=false \
+              --repo "$GITHUB_REPOSITORY"
+            lookup_release
+            test "$(jq -r '.draft' "$release_json")" = false
+            assert_exact_assets
+            verify_remote_asset "$ASSET_NAME" "$EXPECTED_SHA256"
+            verify_remote_asset "$CHECKSUM_NAME" "$checksum_sha256"
+          else
+            assert_exact_assets
+            if ! verify_remote_asset "$ASSET_NAME" "$EXPECTED_SHA256"; then
+              echo "Published release is missing or does not match $ASSET_NAME." >&2
+              exit 1
+            fi
+            if ! verify_remote_asset "$CHECKSUM_NAME" "$checksum_sha256"; then
+              echo "Published release is missing or does not match $CHECKSUM_NAME." >&2
+              exit 1
+            fi
+          fi
+
+          {
+            echo "### GitHub Release"
+            echo
+            echo "- Tag: \`$GITHUB_REF_NAME\`"
+            echo "- Asset: \`$ASSET_NAME\`"
+            echo "- SHA-256: \`$EXPECTED_SHA256\`"
+          } >> "$GITHUB_STEP_SUMMARY"

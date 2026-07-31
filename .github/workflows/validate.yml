@@ -1,0 +1,115 @@
+name: Validate Aseprite extension
+
+on:
+  workflow_call:
+    inputs:
+      package-root:
+        description: Repository-relative directory containing package.json
+        required: false
+        default: .
+        type: string
+      retention-days:
+        description: Number of days to retain the validated workflow artifact
+        required: false
+        default: 30
+        type: number
+    outputs:
+      artifact-name:
+        description: Name of the uploaded workflow artifact
+        value: ${{ jobs.package.outputs.artifact-name }}
+      asset-name:
+        description: Filename of the packaged Aseprite extension
+        value: ${{ jobs.package.outputs.asset-name }}
+      checksum-name:
+        description: Filename of the SHA-256 checksum
+        value: ${{ jobs.package.outputs.checksum-name }}
+      package-name:
+        description: Aseprite manifest package name
+        value: ${{ jobs.package.outputs.package-name }}
+      version:
+        description: Aseprite manifest semantic version
+        value: ${{ jobs.package.outputs.version }}
+      sha256:
+        description: SHA-256 digest of the packaged extension
+        value: ${{ jobs.package.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Validate and package
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact-name: ${{ steps.names.outputs.artifact-name }}
+      asset-name: ${{ steps.package.outputs.asset-name }}
+      checksum-name: ${{ steps.names.outputs.checksum-name }}
+      package-name: ${{ steps.package.outputs.package-name }}
+      version: ${{ steps.package.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - name: Check out extension repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+
+      - name: Check out exact action implementation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: action-source
+          persist-credentials: false
+
+      - name: Validate and package extension
+        id: package
+        uses: ./action-source
+        with:
+          package-root: source/${{ inputs.package-root }}
+          output-directory: ${{ runner.temp }}/aseprite-extension-package
+
+      - name: Resolve artifact filenames
+        id: names
+        shell: bash
+        env:
+          ASSET_NAME: ${{ steps.package.outputs.asset-name }}
+          CHECKSUM_PATH: ${{ steps.package.outputs.checksum-path }}
+          PACKAGE_NAME: ${{ steps.package.outputs.package-name }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          checksum_name=$(basename -- "$CHECKSUM_PATH")
+          test "$checksum_name" = "$ASSET_NAME.sha256"
+          echo "artifact-name=$PACKAGE_NAME-$VERSION" >> "$GITHUB_OUTPUT"
+          echo "checksum-name=$checksum_name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload validated extension package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.names.outputs.artifact-name }}
+          path: |
+            ${{ steps.package.outputs.asset-path }}
+            ${{ steps.package.outputs.checksum-path }}
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
+          compression-level: 0
+          overwrite: false
+          include-hidden-files: false
+
+      - name: Summarize package
+        shell: bash
+        env:
+          ASSET_NAME: ${{ steps.package.outputs.asset-name }}
+          PACKAGE_NAME: ${{ steps.package.outputs.package-name }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          {
+            echo "### Aseprite extension package"
+            echo
+            echo "- Package: \`$PACKAGE_NAME\`"
+            echo "- Version: \`$VERSION\`"
+            echo "- Asset: \`$ASSET_NAME\`"
+            echo "- SHA-256: \`$SHA256\`"
+          } >> "$GITHUB_STEP_SUMMARY"
