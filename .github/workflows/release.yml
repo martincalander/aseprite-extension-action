@@ -131,6 +131,24 @@ jobs:
             jq --arg tag "$GITHUB_REF_NAME" '.[][] | select(.tag_name == $tag)' "$release_pages" > "$release_json"
           }
 
+          wait_for_release() {
+            local attempt
+            local status
+            for attempt in {1..10}; do
+              if lookup_release; then
+                return 0
+              else
+                status=$?
+              fi
+              if [[ "$status" -ne 2 ]]; then
+                return "$status"
+              fi
+              sleep 2
+            done
+            echo "Timed out waiting for release $GITHUB_REF_NAME to become visible." >&2
+            return 1
+          }
+
           if lookup_release; then
             :
           else
@@ -153,7 +171,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "$PACKAGE_NAME $VERSION" \
               --verify-tag
-            lookup_release
+            wait_for_release
           fi
 
           test "$(jq -r '.tag_name' "$release_json")" = "$GITHUB_REF_NAME"
@@ -228,6 +246,54 @@ jobs:
             return 0
           }
 
+          wait_for_remote_asset() {
+            local name=$1
+            local expected=$2
+            local attempt
+            local status
+
+            for attempt in {1..10}; do
+              if lookup_release; then
+                if verify_remote_asset "$name" "$expected"; then
+                  return 0
+                else
+                  status=$?
+                fi
+                if [[ "$status" -ne 2 ]]; then
+                  return "$status"
+                fi
+              else
+                status=$?
+                if [[ "$status" -ne 2 ]]; then
+                  return "$status"
+                fi
+              fi
+              sleep 2
+            done
+            echo "Timed out waiting for release asset $name to become visible." >&2
+            return 1
+          }
+
+          wait_for_published_release() {
+            local attempt
+            local status
+            for attempt in {1..10}; do
+              if lookup_release; then
+                if [[ "$(jq -r '.draft' "$release_json")" == false ]]; then
+                  return 0
+                fi
+              else
+                status=$?
+                if [[ "$status" -ne 2 ]]; then
+                  return "$status"
+                fi
+              fi
+              sleep 2
+            done
+            echo "Timed out waiting for release $GITHUB_REF_NAME to publish." >&2
+            return 1
+          }
+
           ensure_draft_asset() {
             local name=$1
             local expected=$2
@@ -246,8 +312,7 @@ jobs:
               "$GITHUB_REF_NAME" \
               "dist/$name" \
               --repo "$GITHUB_REPOSITORY"
-            lookup_release
-            if ! verify_remote_asset "$name" "$expected"; then
+            if ! wait_for_remote_asset "$name" "$expected"; then
               echo "Uploaded release asset $name did not verify." >&2
               exit 1
             fi
@@ -277,8 +342,7 @@ jobs:
               "$GITHUB_REF_NAME" \
               --draft=false \
               --repo "$GITHUB_REPOSITORY"
-            lookup_release
-            test "$(jq -r '.draft' "$release_json")" = false
+            wait_for_published_release
             assert_exact_assets
             verify_remote_asset "$ASSET_NAME" "$EXPECTED_SHA256"
             verify_remote_asset "$CHECKSUM_NAME" "$checksum_sha256"
