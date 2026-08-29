@@ -1,8 +1,8 @@
 # Aseprite Extension Action
 
-[![CI](https://github.com/soupmasters/aseprite-extension-action/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soupmasters/aseprite-extension-action/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/soupmasters/aseprite-extension-action?sort=semver)](https://github.com/soupmasters/aseprite-extension-action/releases/latest)
-[![License](https://img.shields.io/github/license/soupmasters/aseprite-extension-action)](LICENSE)
+[![CI](https://github.com/soupmasters/workflow-aseprite-extension/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/soupmasters/workflow-aseprite-extension/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/soupmasters/workflow-aseprite-extension?sort=semver)](https://github.com/soupmasters/workflow-aseprite-extension/releases/latest)
+[![License](https://img.shields.io/github/license/soupmasters/workflow-aseprite-extension)](LICENSE)
 
 Reusable GitHub Actions automation for validating, packaging, and releasing Aseprite extensions.
 
@@ -49,7 +49,7 @@ concurrency:
 jobs:
   validate:
     name: Validate and package
-    uses: soupmasters/aseprite-extension-action/.github/workflows/validate.yml@v1
+    uses: soupmasters/workflow-aseprite-extension/.github/workflows/validate.yml@v1
 
   release:
     name: Publish GitHub Release
@@ -58,7 +58,7 @@ jobs:
     permissions:
       actions: read
       contents: write
-    uses: soupmasters/aseprite-extension-action/.github/workflows/release.yml@v1
+    uses: soupmasters/workflow-aseprite-extension/.github/workflows/release.yml@v1
     with:
       artifact-name: ${{ needs.validate.outputs.artifact-name }}
       asset-name: ${{ needs.validate.outputs.asset-name }}
@@ -75,7 +75,7 @@ If the extension package lives in a subdirectory, pass a repository-relative `pa
 
 ```yaml
   validate:
-    uses: soupmasters/aseprite-extension-action/.github/workflows/validate.yml@v1
+    uses: soupmasters/workflow-aseprite-extension/.github/workflows/validate.yml@v1
     with:
       package-root: extension
 ```
@@ -91,7 +91,7 @@ steps:
 
   - name: Build extension package
     id: package
-    uses: soupmasters/aseprite-extension-action@v1
+    uses: soupmasters/workflow-aseprite-extension@v1
     with:
       package-root: .
       output-directory: dist
